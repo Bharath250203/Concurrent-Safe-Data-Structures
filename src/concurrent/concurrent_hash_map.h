@@ -2,6 +2,7 @@
 
 #include <unordered_map>
 #include <vector>
+#include <memory>
 #include <mutex>
 #include <atomic>
 #include <shared_mutex>
@@ -43,9 +44,15 @@ private:
         std::unordered_map<Key, Value> map_;
         
         Bucket() = default;
+        // Non-copyable, non-movable (mutex cannot be copied/moved)
+        Bucket(const Bucket&) = delete;
+        Bucket& operator=(const Bucket&) = delete;
+        Bucket(Bucket&&) = delete;
+        Bucket& operator=(Bucket&&) = delete;
     };
     
-    std::vector<Bucket> buckets_;
+    // Use unique_ptr since Bucket contains non-movable mutex
+    std::vector<std::unique_ptr<Bucket>> buckets_;
     std::atomic<size_t> size_;
     
     // Hash function for key distribution

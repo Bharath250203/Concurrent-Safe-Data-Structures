@@ -25,7 +25,8 @@ public:
 private:
     size_t num_workers_;
     std::atomic<size_t> round_robin_counter_;
-    std::vector<std::atomic<size_t>> worker_loads_;
+    // Use unique_ptr since atomic is not copyable/movable
+    std::vector<std::unique_ptr<std::atomic<size_t>>> worker_loads_;
     
     // Cache-efficient: align to cache line
     alignas(64) std::atomic<size_t> total_load_;

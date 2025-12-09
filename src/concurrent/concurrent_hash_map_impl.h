@@ -13,7 +13,10 @@ ConcurrentHashMap<Key, Value>::ConcurrentHashMap(size_t bucket_count) {
     while (actual_count < bucket_count) {
         actual_count <<= 1;
     }
-    buckets_.resize(actual_count);
+    buckets_.reserve(actual_count);
+    for (size_t i = 0; i < actual_count; ++i) {
+        buckets_.push_back(std::make_unique<Bucket>());
+    }
     size_.store(0, std::memory_order_relaxed);
 }
 
@@ -33,7 +36,7 @@ template<typename Key, typename Value>
 bool ConcurrentHashMap<Key, Value>::tryGetLockFree(const Key& key, Value& value) const {
     // Optimistic read without lock (for read-heavy workloads)
     size_t index = getBucketIndex(key);
-    const auto& bucket = buckets_[index];
+    auto& bucket = *buckets_[index];  // Dereference unique_ptr
     
     // Try shared lock (non-blocking for reads)
     if (bucket.mutex_.try_lock_shared()) {
@@ -51,7 +54,7 @@ bool ConcurrentHashMap<Key, Value>::tryGetLockFree(const Key& key, Value& value)
 template<typename Key, typename Value>
 bool ConcurrentHashMap<Key, Value>::put(const Key& key, const Value& value) {
     size_t index = getBucketIndex(key);
-    auto& bucket = buckets_[index];
+    auto& bucket = *buckets_[index];  // Dereference unique_ptr
     
     // Fine-grained locking: only lock the specific bucket
     std::unique_lock<std::shared_mutex> lock(bucket.mutex_);
@@ -76,7 +79,7 @@ bool ConcurrentHashMap<Key, Value>::get(const Key& key, Value& value) const {
     
     // Fallback to shared lock (allows concurrent reads)
     size_t index = getBucketIndex(key);
-    const auto& bucket = buckets_[index];
+    auto& bucket = *buckets_[index];  // Dereference unique_ptr
     
     std::shared_lock<std::shared_mutex> lock(bucket.mutex_);
     auto it = bucket.map_.find(key);
@@ -91,7 +94,7 @@ bool ConcurrentHashMap<Key, Value>::get(const Key& key, Value& value) const {
 template<typename Key, typename Value>
 bool ConcurrentHashMap<Key, Value>::remove(const Key& key) {
     size_t index = getBucketIndex(key);
-    auto& bucket = buckets_[index];
+    auto& bucket = *buckets_[index];  // Dereference unique_ptr
     
     // Fine-grained locking
     std::unique_lock<std::shared_mutex> lock(bucket.mutex_);
@@ -108,7 +111,7 @@ bool ConcurrentHashMap<Key, Value>::remove(const Key& key) {
 template<typename Key, typename Value>
 bool ConcurrentHashMap<Key, Value>::contains(const Key& key) const {
     size_t index = getBucketIndex(key);
-    const auto& bucket = buckets_[index];
+    auto& bucket = *buckets_[index];  // Dereference unique_ptr
     
     // Shared lock for read operation
     std::shared_lock<std::shared_mutex> lock(bucket.mutex_);
@@ -129,9 +132,9 @@ bool ConcurrentHashMap<Key, Value>::empty() const {
 template<typename Key, typename Value>
 void ConcurrentHashMap<Key, Value>::clear() {
     // Lock all buckets (expensive but necessary for clear)
-    for (auto& bucket : buckets_) {
-        std::unique_lock<std::shared_mutex> lock(bucket.mutex_);
-        bucket.map_.clear();
+    for (auto& bucket_ptr : buckets_) {
+        std::unique_lock<std::shared_mutex> lock(bucket_ptr->mutex_);
+        bucket_ptr->map_.clear();
     }
     size_ = 0;
 }
